@@ -3,3 +3,7 @@ example.o
 murmur3.o
 test.o
 tests
+
+build
+.idea
+libmurmur3.a
