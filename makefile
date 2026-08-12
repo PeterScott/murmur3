@@ -10,7 +10,7 @@ tests: test.o murmur3.o
 
 static:
 	mkdir -p build
-	$(CC)  -c murmur3.c -o build/murmur3.o
+	$(CC)  -c murmur3.c -O3 -o build/murmur3.o
 	ar rcs libmurmur3.a build/murmur3.o
 
 shared: murmur3.c murmur3.h
