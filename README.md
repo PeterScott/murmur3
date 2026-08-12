@@ -1,37 +1,139 @@
-[![Build Status](https://travis-ci.org/PeterScott/murmur3.svg?branch=master)](https://travis-ci.org/PeterScott/murmur3)
+# murmur3
 
-C port of Murmur3 hash
-==============
+A C implementation of [MurmurHash3](https://en.wikipedia.org/wiki/MurmurHash), Austin Appleby's non-cryptographic hash function. Ported from the original C++.
 
-This is a port of the [Murmur3](http://code.google.com/p/smhasher/wiki/MurmurHash3) hash function. Murmur3 is a non-cryptographic hash, designed to be fast and excellent-quality for making things like hash tables or bloom filters. This is a port of the original C++ code, designed for Visual Studio, into standard C that gcc can compile efficiently.
+Fast and well-distributed — suitable for hash tables, Bloom filters, sharding, and similar use cases. **Not** suitable for cryptographic purposes.
 
-How to use it
------------
+## API
 
-Just compile and link your program with `murmur3.c`, and be sure to include `murmur3.h` to get the function prototypes. There are three hash functions:
+```c
+#include "murmur3.h"
 
-    void MurmurHash3_x86_32 (const void *key, int len, uint32_t seed, void *out);
+void MurmurHash3_x86_32 (const void *key, int len, uint32_t seed, void *out);
+void MurmurHash3_x86_128(const void *key, int len, uint32_t seed, void *out);
+void MurmurHash3_x64_128(const void *key, int len, uint32_t seed, void *out);
+```
 
-    void MurmurHash3_x86_128(const void *key, int len, uint32_t seed, void *out);
+| Function                 | Target arch | Output    | When to use                                           |
+|--------------------------|-------------|-----------|-------------------------------------------------------|
+| `MurmurHash3_x86_32`     | 32-bit      | 4 bytes   | Small keys, lowest latency                            |
+| `MurmurHash3_x86_128`    | 32-bit      | 16 bytes  | 32-bit systems, wider hash needed                     |
+| `MurmurHash3_x64_128`    | 64-bit      | 16 bytes  | 64-bit systems — highest throughput                   |
 
-    void MurmurHash3_x64_128(const void *key, int len, uint32_t seed, void *out);
+Parameters:
+- `key`  — pointer to the data to hash;
+- `len`  — length in bytes;
+- `seed` — arbitrary seed value (lets you derive different hashes from the same input);
+- `out`  — output buffer (4 bytes for `_32`, 16 bytes for `_128`).
 
-All three of these functions have the same interface: you give them `key`, a pointer to the data you wish to hash; `len`, the length in bytes; `seed`, an arbitrary seed number which you can use to tweak the hash, and `out`, a pointer to a buffer big enough to hold the hash's output value.
+## Building
 
-The hash functions differ in both their internal mechanisms and in their outputs. They are specialized for different use cases:
+The `makefile` provides the following targets.
 
-**MurmurHash3_x86_32** has the lowest throughput, but also the lowest latency. If you're making a hash table that usually has small keys, this is probably the one you want to use on 32-bit machines. It has a 32-bit output.
+### `make` / `make all` — build the example
 
+Compiles `example.c` together with `murmur3.c` into the `example` binary.
 
-**MurmurHash3_x86_128** is also designed for 32-bit systems, but produces a 128-bit output, and has about 30% higher throughput than the previous hash. Be warned, though, that its latency for a single 16-byte key is about 86% longer!
+```sh
+make
+./example "hello world"
+```
 
-**MurmurHash3_x64_128** is the best of the lot, if you're using a 64-bit machine. Its throughput is 250% higher than MurmurHash3_x86_32, but it has roughly the same latency. It has a 128-bit output.
+### `make tests` — run the test suite
 
-The hash functions are designed to work efficiently on x86 processors; in particular, they make some assumptions about the endianness of the processor, and about the speed of unaligned reads. If you have problems running this code on non-x86 architectures, it should be possible to modify it to work correctly and efficiently -- I just don't have access to those machines for testing. The code in `murmur3.c` is pretty straightforward, and shouldn't be too hard to alter.
+Builds and immediately runs the `tests` binary from `test.c`.
 
-There is an example program, `example.c`, which you can look at and play with. You can build it with the makefile.
+```sh
+make tests
+```
 
-License and contributing
---------------------
+### `make static` — static library
 
-All this code is in the public domain. Murmur3 was created by Austin Appleby, and the C port and general tidying up was done by Peter Scott. If you'd like to contribute something, I would love to add your name to this list.
+Places an object file into `build/` and produces `libmurmur3.a` in the repo root.
+
+```sh
+make static
+```
+
+Output: `libmurmur3.a`.
+
+### `make shared` — shared library
+
+Compiles with `-fPIC` and produces `libmurmur3.so`.
+
+```sh
+make shared
+```
+
+> On macOS the `-Wl,--export-dynamic` flag isn't supported by the system linker. Build manually if needed:
+> ```sh
+> cc -fPIC -O3 -c murmur3.c
+> cc -dynamiclib murmur3.o -o libmurmur3.dylib
+> ```
+
+### `make clean`
+
+Removes `example`, `*.o`, and `*.so`.
+
+## Usage example
+
+`example.c`:
+
+```c
+#include <stdio.h>
+#include <string.h>
+#include <stdint.h>
+#include "murmur3.h"
+
+int main(int argc, char **argv) {
+    uint32_t hash[4];
+    uint32_t seed = 42;
+
+    const char *input = argc > 1 ? argv[1] : "hello world";
+    size_t len = strlen(input);
+
+    MurmurHash3_x86_32(input, len, seed, hash);
+    printf("x86_32:  %08x\n", hash[0]);
+
+    MurmurHash3_x86_128(input, len, seed, hash);
+    printf("x86_128: %08x %08x %08x %08x\n",
+           hash[0], hash[1], hash[2], hash[3]);
+
+    MurmurHash3_x64_128(input, len, seed, hash);
+    printf("x64_128: %08x %08x %08x %08x\n",
+           hash[0], hash[1], hash[2], hash[3]);
+
+    return 0;
+}
+```
+
+Build and run directly:
+
+```sh
+cc -O3 example.c murmur3.c -o example
+./example "murmur"
+```
+
+### Linking against the static library
+
+```sh
+make static
+cc -O3 example.c -L. -lmurmur3 -o example
+```
+
+### Linking against the shared library
+
+```sh
+make shared
+cc -O3 example.c -L. -lmurmur3 -o example
+LD_LIBRARY_PATH=. ./example "murmur"     # Linux
+DYLD_LIBRARY_PATH=. ./example "murmur"   # macOS
+```
+
+## Portability
+
+The code targets x86/x86_64: it assumes little-endian byte order and cheap unaligned reads. On other architectures (older ARM, big-endian systems) `murmur3.c` may need adjustments.
+
+## License
+
+Public domain. MurmurHash3 was written by Austin Appleby; the C port is by Peter Scott.
